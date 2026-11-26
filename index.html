@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Studio Pro — ブラウザ完結型 PDF 編集・変換・解析アプリ</title>
+  <meta name="description" content="Adobe Acrobat風の高機能ブラウザ完結型PDF編集アプリ。文字編集、ページ結合・並び替え・回転・削除、透かし・墨消し、画像/HTML変換、テキスト抽出、メタデータ削除、AcroFormフラット化に対応。" />
+  <link rel="stylesheet" href="./src/styles/main.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- トップヘッダー -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-badge">PDF</div>
+          <div class="brand-text">
+            <span class="brand-title">PDF Studio Pro</span>
+            <span class="brand-sub" id="docFileName">ファイル未選択</span>
+          </div>
+        </div>
+        <div class="divider-v"></div>
+        <div class="toolbar-group">
+          <button id="btnOpenPdf" class="btn btn-ghost" title="PDFを開く（複数選択で自動結合）">
+            <i data-lucide="folder-open"></i><span>開く</span>
+          </button>
+          <button id="btnMergePdf" class="btn btn-ghost" title="現在のPDFに別のPDFを結合追加">
+            <i data-lucide="files"></i><span>結合追加</span>
+          </button>
+          <button id="btnCreateSample" class="btn btn-ghost" title="テキスト・フォーム付きのデモPDFを生成してすぐ試す">
+            <i data-lucide="sparkles"></i><span>サンプル生成</span>
+          </button>
+        </div>
+        <div class="divider-v"></div>
+        <div class="toolbar-group">
+          <button id="btnImgToPdfModal" class="btn btn-ghost" title="複数のJPG/PNG画像からPDFを生成">
+            <i data-lucide="images"></i><span>画像→PDF</span>
+          </button>
+          <button id="btnHtmlToPdfModal" class="btn btn-ghost" title="HTML・請求書・レポートからPDFを生成">
+            <i data-lucide="file-code-2"></i><span>HTML→PDF</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="toolbar-group">
+          <button id="btnUndo" class="btn btn-icon" title="元に戻す (Ctrl+Z)" disabled>
+            <i data-lucide="undo-2"></i>
+          </button>
+          <button id="btnRedo" class="btn btn-icon" title="やり直す (Ctrl+Y)" disabled>
+            <i data-lucide="redo-2"></i>
+          </button>
+        </div>
+        <div class="divider-v"></div>
+        <div class="zoom-controls">
+          <button id="btnZoomOut" class="btn btn-icon" title="縮小"><i data-lucide="zoom-out"></i></button>
+          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button id="btnZoomIn" class="btn btn-icon" title="拡大"><i data-lucide="zoom-in"></i></button>
+          <button id="btnZoomFit" class="btn btn-ghost btn-sm" title="幅に合わせる">自動</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span id="pendingBadge" class="pending-badge hidden" title="未確定のオーバーレイ編集があります">編集中: <b id="pendingCount">0</b></span>
+        <button id="btnApplyOverlays" class="btn btn-secondary hidden" title="キャンバス上の文字・スタンプ・墨消しをPDF本体へ焼き込む">
+          <i data-lucide="check-circle-2"></i><span>編集を確定</span>
+        </button>
+        <button id="btnDownloadPdf" class="btn btn-primary" disabled>
+          <i data-lucide="download"></i><span>PDFを保存</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- メイン3ペインワークスペース -->
+    <div class="workspace">
+      <!-- 左：ページサムネイル構成ペイン -->
+      <aside class="sidebar-left">
+        <div class="panel-header">
+          <div class="panel-title">
+            <i data-lucide="layout-grid"></i>
+            <span>ページ構成</span>
+            <span id="pageCountBadge" class="badge">0</span>
+          </div>
+          <div class="panel-header-actions">
+            <button id="btnSelectAllPages" class="btn-mini" title="全ページ選択 / 解除">全選択</button>
+          </div>
+        </div>
+
+        <div id="thumbnailList" class="thumbnail-list">
+          <div class="empty-hint">
+            <i data-lucide="file-plus-2"></i>
+            <p>PDFを開くとページ一覧が表示され、ドラッグ＆ドロップで並び替えできます。</p>
+          </div>
+        </div>
+
+        <div class="sidebar-footer">
+          <button id="btnAddBlankPage" class="btn btn-secondary btn-sm" disabled title="現在のページの後ろに白紙ページを挿入">
+            <i data-lucide="file-plus"></i><span>白紙挿入</span>
+          </button>
+          <button id="btnExtractSelected" class="btn btn-secondary btn-sm" disabled title="選択したページだけを別PDFとして書き出し">
+            <i data-lucide="scissors"></i><span>選択抽出</span>
+          </button>
+          <button id="btnDeleteSelected" class="btn btn-danger-outline btn-sm" disabled title="選択したページを一括削除">
+            <i data-lucide="trash-2"></i><span>選択削除</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 中央：PDF編集キャンバス -->
+      <main class="center-stage">
+        <!-- Adobe風ツールリボン -->
+        <div id="editorToolbar" class="editor-toolbar">
+          <div class="tool-ribbon">
+            <button class="tool-btn active" data-tool="select" title="選択・移動（配置した要素をドラッグ移動・編集）">
+              <i data-lucide="mouse-pointer-2"></i><span>選択</span>
+            </button>
+            <button class="tool-btn" data-tool="edit-text" title="既存PDFテキストをクリックして直接書き換え">
+              <i data-lucide="file-pen-line"></i><span>文字編集</span>
+            </button>
+            <button class="tool-btn" data-tool="add-text" title="任意の位置をクリックしてテキストを追加">
+              <i data-lucide="type"></i><span>テキスト追加</span>
+            </button>
+            <button class="tool-btn" data-tool="redact" title="ドラッグして黒塗り（墨消し・マスキング）範囲を指定">
+              <i data-lucide="square"></i><span>黒塗り</span>
+            </button>
+            <button class="tool-btn" data-tool="stamp" title="クリックしてスタンプ・印影を配置">
+              <i data-lucide="stamp"></i><span>スタンプ</span>
+            </button>
+            <button class="tool-btn" data-tool="crop" title="ドラッグして余白トリミング（クロップ）範囲を指定">
+              <i data-lucide="crop"></i><span>トリミング</span>
+            </button>
+          </div>
+          <div class="tool-ribbon-right">
+            <span id="toolHintText" class="tool-hint">要素をクリックして選択・移動できます</span>
+          </div>
+        </div>
+
+        <!-- スクロール可能なキャンバスエリア -->
+        <div id="canvasViewport" class="canvas-viewport">
+          <!-- 初期ウェルカム画面（ドロップゾーン） -->
+          <div id="welcomeDropzone" class="welcome-dropzone">
+            <div class="welcome-card">
+              <div class="welcome-icon">
+                <i data-lucide="file-text"></i>
+              </div>
+              <h1>PDF Studio Pro</h1>
+              <p class="welcome-lead">
+                すべてブラウザ上で完結する高速・安全なPDF編集スタジオ。<br />
+                ファイルはサーバーに送信されず、端末内のメモリだけで処理されます。
+              </p>
+              <div class="welcome-actions">
+                <button id="btnWelcomeOpen" class="btn btn-primary btn-lg">
+                  <i data-lucide="upload"></i><span>PDFファイルを選択（複数結合OK）</span>
+                </button>
+                <button id="btnWelcomeSample" class="btn btn-secondary btn-lg">
+                  <i data-lucide="sparkles"></i><span>デモPDFを生成して全機能を試す</span>
+                </button>
+              </div>
+              <div class="welcome-quick-links">
+                <button id="btnWelcomeImg" class="quick-chip">
+                  <i data-lucide="images"></i> 複数画像からPDF作成
+                </button>
+                <button id="btnWelcomeHtml" class="quick-chip">
+                  <i data-lucide="file-code-2"></i> HTML・請求書からPDF作成
+                </button>
+              </div>
+              <div class="feature-grid">
+                <div class="feature-item">
+                  <strong>ページ構成・結合</strong>
+                  <span>結合・D&amp;D並び替え・回転・複製・白紙挿入・削除</span>
+                </div>
+                <div class="feature-item">
+                  <strong>文字編集・スタンプ・墨消し</strong>
+                  <span>既存文字の書き換え・ノンブル・透かし・完全墨消し・クロップ</span>
+                </div>
+                <div class="feature-item">
+                  <strong>相互変換・ZIP書出し</strong>
+                  <span>全ページPNG/JPG化(ZIP)・画像→PDF・HTML帳票→PDF</span>
+                </div>
+                <div class="feature-item">
+                  <strong>抽出・サニタイズ・フォーム</strong>
+                  <span>全文検索/抽出・メタデータ完全削除・AcroForm入力＆確定</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PDFページレンダリングコンテナ -->
+          <div id="pageStageContainer" class="page-stage-container hidden">
+            <div id="pageWrapper" class="page-wrapper">
+              <canvas id="pdfCanvas" class="pdf-canvas"></canvas>
+              <div id="searchHighlightLayer" class="search-highlight-layer"></div>
+              <div id="textEditLayer" class="text-edit-layer"></div>
+              <div id="overlayLayer" class="overlay-layer"></div>
+              <div id="interactionLayer" class="interaction-layer"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 下部ページナビゲーションバー -->
+        <div id="pageNavBar" class="page-nav-bar hidden">
+          <button id="btnPrevPage" class="btn btn-icon btn-sm" title="前のページ"><i data-lucide="chevron-left"></i></button>
+          <div class="page-jump">
+            <input id="inputCurrentPage" type="number" min="1" value="1" />
+            <span>/ <span id="totalPagesLabel">1</span></span>
+          </div>
+          <button id="btnNextPage" class="btn btn-icon btn-sm" title="次のページ"><i data-lucide="chevron-right"></i></button>
+          <div class="divider-v"></div>
+          <span id="pageSizeInfo" class="page-size-info">A4 (595 × 842 pt)</span>
+          <div class="divider-v"></div>
+          <button id="btnQuickRotateLeft" class="btn btn-icon btn-sm" title="左に90°回転"><i data-lucide="rotate-ccw"></i></button>
+          <button id="btnQuickRotateRight" class="btn btn-icon btn-sm" title="右に90°回転"><i data-lucide="rotate-cw"></i></button>
+          <button id="btnQuickDuplicate" class="btn btn-icon btn-sm" title="このページを複製"><i data-lucide="copy"></i></button>
+          <button id="btnQuickDelete" class="btn btn-icon btn-sm btn-danger-text" title="このページを削除"><i data-lucide="trash-2"></i></button>
+        </div>
+      </main>
+
+      <!-- 右：プロパティ＆高度機能インスペクター -->
+      <aside class="sidebar-right">
+        <nav class="right-tabs" role="tablist">
+          <button class="tab-btn active" data-tab="edit" title="文字編集・スタンプ・墨消し">
+            <i data-lucide="pen-tool"></i><span>編集</span>
+          </button>
+          <button class="tab-btn" data-tab="decorate" title="ノンブル・透かし・トリミング">
+            <i data-lucide="layers"></i><span>加工</span>
+          </button>
+          <button class="tab-btn" data-tab="convert" title="画像化ZIP・画像→PDF・HTML→PDF">
+            <i data-lucide="arrow-left-right"></i><span>変換</span>
+          </button>
+          <button class="tab-btn" data-tab="text" title="全文抽出・キーワード検索">
+            <i data-lucide="search"></i><span>テキスト</span>
+          </button>
+          <button class="tab-btn" data-tab="meta" title="メタデータ・フォーム(AcroForm)">
+            <i data-lucide="shield-check"></i><span>情報/入力</span>
+          </button>
+        </nav>
+
+        <div class="right-tab-panels">
+          <!-- タブ1: 編集 -->
+          <section id="tab-edit" class="tab-panel active">
+            <div class="card">
+              <div class="card-title"><i data-lucide="sliders-horizontal"></i> 選択要素のプロパティ</div>
+              <div id="selectedOverlayEmpty" class="muted-box">
+                キャンバス上の要素を選択するか、上部ツールバーから「文字編集」「テキスト追加」「黒塗り」「スタンプ」を選んで配置してください。
+              </div>
+              <div id="selectedOverlayForm" class="prop-form hidden">
+                <div class="field-group" id="propTextWrap">
+                  <label>テキスト内容</label>
+                  <textarea id="propText" rows="3" placeholder="テキストを入力..."></textarea>
+                </div>
+                <div class="field-row">
+                  <div class="field-group" id="propFontSizeWrap">
+                    <label>文字サイズ (pt)</label>
+                    <input id="propFontSize" type="number" min="6" max="140" value="16" />
+                  </div>
+                  <div class="field-group" id="propColorWrap">
+                    <label>文字 / 塗り色</label>
+                    <input id="propColor" type="color" value="#111827" />
+                  </div>
+                </div>
+                <div class="field-row" id="propBgRow">
+                  <div class="field-group">
+                    <label class="checkbox-label">
+                      <input id="propHasBg" type="checkbox" /> 背景を塗りつぶす（白抜き置換）
+                    </label>
+                  </div>
+                  <div class="field-group">
+                    <input id="propBgColor" type="color" value="#ffffff" />
+                  </div>
+                </div>
+                <div class="field-row">
+                  <div class="field-group">
+                    <label>不透明度 (<span id="propOpacityVal">100%</span>)</label>
+                    <input id="propOpacity" type="range" min="0.1" max="1" step="0.05" value="1" />
+                  </div>
+                  <div class="field-group">
+                    <label>回転 (<span id="propRotationVal">0°</span>)</label>
+                    <input id="propRotation" type="range" min="-180" max="180" step="5" value="0" />
+                  </div>
+                </div>
+                <div class="field-row">
+                  <label class="checkbox-label" id="propBoldWrap">
+                    <input id="propBold" type="checkbox" /> 太字 (Bold)
+                  </label>
+                  <button id="btnDeleteOverlay" class="btn btn-danger-outline btn-sm">
+                    <i data-lucide="trash-2"></i> この要素を削除
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="stamp"></i> スタンプ・印影プリセット</div>
+              <div class="stamp-presets">
+                <button class="stamp-chip red" data-stamp-text="社外秘" data-stamp-color="#dc2626">社外秘</button>
+                <button class="stamp-chip red" data-stamp-text="済" data-stamp-color="#dc2626">済</button>
+                <button class="stamp-chip red" data-stamp-text="至急" data-stamp-color="#dc2626">至急</button>
+                <button class="stamp-chip blue" data-stamp-text="承認" data-stamp-color="#2563eb">承認</button>
+                <button class="stamp-chip orange" data-stamp-text="極秘" data-stamp-color="#d97706">極秘</button>
+                <button class="stamp-chip dark" data-stamp-text="CONFIDENTIAL" data-stamp-color="#dc2626">CONFIDENTIAL</button>
+              </div>
+              <div class="field-group mt-8">
+                <label>画像スタンプ（PNG印影・サイン画像）</label>
+                <button id="btnUploadStampImg" class="btn btn-secondary btn-full btn-sm">
+                  <i data-lucide="image-plus"></i> PNG/JPG印影画像を読み込んで配置
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="eye-off"></i> 黒塗り（墨消し）の安全適用</div>
+              <p class="help-text">
+                通常の黒塗り（図形オーバーレイ）は下層のテキストデータが残ります。機密情報を完全に消す場合は「安全な完全墨消し」を実行すると、黒塗りページを高解像度画像化して元テキストを物理消去します。
+              </p>
+              <div class="btn-stack">
+                <button id="btnCommitNormal" class="btn btn-secondary btn-full btn-sm" disabled>
+                  <i data-lucide="check"></i> オーバーレイ編集をPDFへ焼き込む
+                </button>
+                <button id="btnCommitSecureRedact" class="btn btn-danger btn-full btn-sm" disabled>
+                  <i data-lucide="shield-alert"></i> 安全な完全墨消し（元テキスト物理消去）
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="languages"></i> 日本語フォント設定</div>
+              <p class="help-text" id="customFontStatus">
+                自動高精細レンダリング有効（日本語・絵文字も文字化けゼロで即埋め込み）。ベクター埋め込みしたい場合は任意の .ttf/.otf を読込可能です。
+              </p>
+              <button id="btnLoadCustomFont" class="btn btn-ghost btn-full btn-sm">
+                <i data-lucide="upload"></i> カスタムフォント (.ttf / .otf) を読み込む
+              </button>
+            </div>
+          </section>
+
+          <!-- タブ2: 加工（ノンブル・透かし・トリミング・サイズ統一） -->
+          <section id="tab-decorate" class="tab-panel">
+            <div class="card">
+              <div class="card-title"><i data-lucide="hash"></i> ページ番号・ヘッダー/フッター一括挿入</div>
+              <div class="field-group">
+                <label>テンプレート（<code>{page}</code>, <code>{total}</code>, <code>{date}</code> 使用可）</label>
+                <input id="hfTemplate" type="text" value="{page} / {total}" />
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label>配置位置</label>
+                  <select id="hfPosition">
+                    <option value="bottom-right" selected>右下（フッター）</option>
+                    <option value="bottom-center">中央下（フッター）</option>
+                    <option value="bottom-left">左下（フッター）</option>
+                    <option value="top-right">右上（ヘッダー）</option>
+                    <option value="top-center">中央上（ヘッダー）</option>
+                    <option value="top-left">左上（ヘッダー）</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label>文字サイズ</label>
+                  <input id="hfFontSize" type="number" min="6" max="36" value="11" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label>開始番号</label>
+                  <input id="hfStartNum" type="number" min="1" value="1" />
+                </div>
+                <div class="field-group">
+                  <label>文字色</label>
+                  <input id="hfColor" type="color" value="#374151" />
+                </div>
+              </div>
+              <div class="field-group">
+                <label>追加ヘッダー文字列（任意・上部に同時印字）</label>
+                <input id="hfExtraHeader" type="text" placeholder="例: 社外秘 - {date}" />
+              </div>
+              <button id="btnApplyHeaderFooter" class="btn btn-primary btn-full btn-sm" disabled>
+                <i data-lucide="check-check"></i> 全ページへ一括挿入
+              </button>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="droplets"></i> 透かし（ウォーターマーク）一括追加</div>
+              <div class="field-group">
+                <label>透かしテキスト</label>
+                <input id="wmText" type="text" value="社外秘 CONFIDENTIAL" />
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label>サイズ (pt)</label>
+                  <input id="wmSize" type="number" min="14" max="140" value="48" />
+                </div>
+                <div class="field-group">
+                  <label>角度 (°)</label>
+                  <input id="wmAngle" type="number" min="-90" max="90" value="45" />
+                </div>
+              </div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label>不透明度 (<span id="wmOpacityVal">0.25</span>)</label>
+                  <input id="wmOpacity" type="range" min="0.05" max="0.9" step="0.05" value="0.25" />
+                </div>
+                <div class="field-group">
+                  <label>色</label>
+                  <input id="wmColor" type="color" value="#dc2626" />
+                </div>
+              </div>
+              <div class="field-group">
+                <label>適用範囲</label>
+                <select id="wmScope">
+                  <option value="all">全ページ</option>
+                  <option value="current">現在のページのみ</option>
+                </select>
+              </div>
+              <div class="btn-stack">
+                <button id="btnApplyWatermarkText" class="btn btn-primary btn-full btn-sm" disabled>
+                  <i data-lucide="sparkles"></i> テキスト透かしを適用
+                </button>
+                <button id="btnApplyWatermarkImage" class="btn btn-secondary btn-full btn-sm" disabled>
+                  <i data-lucide="image"></i> 画像（ロゴ/印影PNG）を透かし一括適用
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="crop"></i> 余白トリミング（クロップ）＆用紙サイズ統一</div>
+              <p class="help-text">各辺から削る余白（pt）を指定するか、上部「トリミング」ツールでキャンバス上をドラッグ指定します。</p>
+              <div class="crop-grid">
+                <div class="field-group"><label>上 (pt)</label><input id="cropTop" type="number" min="0" value="0" /></div>
+                <div class="field-group"><label>下 (pt)</label><input id="cropBottom" type="number" min="0" value="0" /></div>
+                <div class="field-group"><label>左 (pt)</label><input id="cropLeft" type="number" min="0" value="0" /></div>
+                <div class="field-group"><label>右 (pt)</label><input id="cropRight" type="number" min="0" value="0" /></div>
+              </div>
+              <div class="field-group mt-8">
+                <label>適用範囲</label>
+                <select id="cropScope">
+                  <option value="current">現在のページのみ</option>
+                  <option value="all">全ページに一括適用</option>
+                </select>
+              </div>
+              <button id="btnApplyCrop" class="btn btn-secondary btn-full btn-sm" disabled>
+                <i data-lucide="crop"></i> トリミングを実行
+              </button>
+
+              <hr class="sep" />
+              <div class="field-group">
+                <label>全ページの用紙サイズを統一（スケーリング）</label>
+                <select id="normalizePaperSize">
+                  <option value="A4">A4 縦 (595 × 842 pt)</option>
+                  <option value="A4-L">A4 横 (842 × 595 pt)</option>
+                  <option value="A3">A3 縦 (842 × 1191 pt)</option>
+                  <option value="B5">B5 縦 (516 × 729 pt)</option>
+                  <option value="LETTER">Letter 縦 (612 × 792 pt)</option>
+                </select>
+              </div>
+              <button id="btnNormalizeSize" class="btn btn-secondary btn-full btn-sm" disabled>
+                <i data-lucide="maximize-2"></i> 用紙サイズを統一してリサイズ
+              </button>
+            </div>
+          </section>
+
+          <!-- タブ3: 変換・書き出し -->
+          <section id="tab-convert" class="tab-panel">
+            <div class="card">
+              <div class="card-title"><i data-lucide="image-down"></i> PDF → 画像書き出し（PNG / JPEG / ZIP）</div>
+              <div class="field-row">
+                <div class="field-group">
+                  <label>画像形式</label>
+                  <select id="exportImgFormat">
+                    <option value="png">PNG（高画質・可逆）</option>
+                    <option value="jpeg">JPEG（軽量）</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label>解像度スケール</label>
+                  <select id="exportImgScale">
+                    <option value="1.5">1.5x（標準）</option>
+                    <option value="2" selected>2.0x（高解像度）</option>
+                    <option value="3">3.0x（印刷品質）</option>
+                  </select>
+                </div>
+              </div>
+              <div class="btn-stack">
+                <button id="btnExportCurrentImg" class="btn btn-secondary btn-full btn-sm" disabled>
+                  <i data-lucide="image"></i> 現在のページだけ画像保存
+                </button>
+                <button id="btnExportAllZip" class="btn btn-primary btn-full btn-sm" disabled>
+                  <i data-lucide="archive"></i> 全ページを画像化してZIP一括保存
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="images"></i> 複数画像（JPG/PNG）からPDF生成</div>
+              <p class="help-text">レシート・ノート写真・スキャン画像を複数読み込み、順番を並び替えて1つのPDFにまとめます。</p>
+              <button id="btnOpenImgToPdfFromPanel" class="btn btn-secondary btn-full btn-sm">
+                <i data-lucide="plus-square"></i> 画像→PDFビルダーを開く
+              </button>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="file-code-2"></i> Web・HTML要素からPDF生成</div>
+              <p class="help-text">請求書・業務レポートテンプレートや自由なHTML/CSSを編集し、そのまま美しいPDFとして書き出せます。</p>
+              <button id="btnOpenHtmlToPdfFromPanel" class="btn btn-secondary btn-full btn-sm">
+                <i data-lucide="layout-template"></i> HTML帳票→PDFスタジオを開く
+              </button>
+            </div>
+          </section>
+
+          <!-- タブ4: テキスト抽出・検索 -->
+          <section id="tab-text" class="tab-panel">
+            <div class="card">
+              <div class="card-title"><i data-lucide="search"></i> PDF内キーワード検索</div>
+              <div class="search-bar">
+                <input id="searchQueryInput" type="text" placeholder="キーワードを入力..." />
+                <button id="btnRunSearch" class="btn btn-primary btn-sm" disabled>検索</button>
+              </div>
+              <div id="searchSummary" class="search-summary"></div>
+              <div id="searchResultsList" class="search-results-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="file-text"></i> 全文テキスト抽出</div>
+              <div class="field-row">
+                <button id="btnExtractPageText" class="btn btn-secondary btn-sm" disabled>現在ページ抽出</button>
+                <button id="btnExtractAllText" class="btn btn-primary btn-sm" disabled>全ページ抽出</button>
+              </div>
+              <textarea id="extractedTextArea" class="extracted-textarea" rows="12" placeholder="ここにPDF内の抽出テキストが表示されます..." readonly></textarea>
+              <div class="field-row mt-8">
+                <button id="btnCopyExtractedText" class="btn btn-secondary btn-sm" disabled>
+                  <i data-lucide="copy"></i> コピー
+                </button>
+                <button id="btnDownloadExtractedText" class="btn btn-secondary btn-sm" disabled>
+                  <i data-lucide="download"></i> .txt保存
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- タブ5: メタデータ＆フォーム(AcroForm) -->
+          <section id="tab-meta" class="tab-panel">
+            <div class="card">
+              <div class="card-title"><i data-lucide="shield-check"></i> メタデータ編集・サニタイズ</div>
+              <div class="field-group"><label>タイトル (Title)</label><input id="metaTitle" type="text" /></div>
+              <div class="field-group"><label>作成者 (Author)</label><input id="metaAuthor" type="text" /></div>
+              <div class="field-group"><label>件名 (Subject)</label><input id="metaSubject" type="text" /></div>
+              <div class="field-group"><label>キーワード (Keywords)</label><input id="metaKeywords" type="text" placeholder="カンマ区切り" /></div>
+              <div class="field-group"><label>作成ツール (Creator)</label><input id="metaCreator" type="text" /></div>
+              <div class="field-group"><label>変換ソフト (Producer)</label><input id="metaProducer" type="text" /></div>
+              <div class="btn-stack mt-8">
+                <button id="btnSaveMetadata" class="btn btn-primary btn-full btn-sm" disabled>
+                  <i data-lucide="save"></i> メタデータを更新
+                </button>
+                <button id="btnSanitizeMetadata" class="btn btn-danger-outline btn-full btn-sm" disabled>
+                  <i data-lucide="eraser"></i> 個人名・ソフト名を一括消去（サニタイズ）
+                </button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title"><i data-lucide="form-input"></i> フォーム入力欄（AcroForm）</div>
+              <div id="acroFormStatus" class="muted-box">PDFを読み込むと入力可能なフォーム項目を自動検出します。</div>
+              <div id="acroFormFieldsList" class="acro-fields-list"></div>
+              <div class="btn-stack mt-8" id="acroFormActions">
+                <button id="btnAutoFillForm" class="btn btn-ghost btn-full btn-sm" disabled>
+                  <i data-lucide="wand-2"></i> サンプル値を自動入力
+                </button>
+                <button id="btnApplyFormValues" class="btn btn-secondary btn-full btn-sm" disabled>
+                  <i data-lucide="check"></i> 入力値をPDFフォームへ反映
+                </button>
+                <button id="btnFlattenForm" class="btn btn-danger btn-full btn-sm" disabled>
+                  <i data-lucide="lock"></i> フォームをフラット化（編集不可の確定PDF化）
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 隠しファイル入力群 -->
+  <input id="fileInputOpenPdf" type="file" accept="application/pdf,.pdf" multiple hidden />
+  <input id="fileInputMergePdf" type="file" accept="application/pdf,.pdf" multiple hidden />
+  <input id="fileInputStampImg" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+  <input id="fileInputWatermarkImg" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+  <input id="fileInputCustomFont" type="file" accept=".ttf,.otf" hidden />
+  <input id="fileInputImagesToPdf" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden />
+
+  <!-- モーダル1: 複数画像→PDFビルダー -->
+  <div id="modalImgToPdf" class="modal-backdrop hidden">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3><i data-lucide="images"></i> 複数画像（JPG/PNG）からPDF生成</h3>
+        <button class="btn-close-modal" data-close="modalImgToPdf">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="img-builder-toolbar">
+          <button id="btnAddImagesForPdf" class="btn btn-primary btn-sm">
+            <i data-lucide="plus"></i> 画像を追加（複数選択可）
+          </button>
+          <select id="imgPdfPageMode">
+            <option value="a4-fit">A4縦にフィット（余白あり）</option>
+            <option value="a4-fill">A4縦に最大フィット（余白なし）</option>
+            <option value="image-size">画像の元のサイズに合わせる</option>
+          </select>
+          <button id="btnClearImagesForPdf" class="btn btn-ghost btn-sm">リストをクリア</button>
+        </div>
+        <p class="help-text">画像をドラッグ＆ドロップで順番変更できます。</p>
+        <div id="imgBuilderList" class="img-builder-list">
+          <div class="empty-hint">JPG / PNG 画像を追加してください</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnBuildImgPdfAppend" class="btn btn-secondary" disabled>現在のPDF末尾に結合</button>
+        <button id="btnBuildImgPdfOpen" class="btn btn-primary" disabled>新規PDFとしてエディタで開く</button>
+        <button id="btnBuildImgPdfDownload" class="btn btn-success" disabled>PDFをダウンロード</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- モーダル2: HTML・請求書→PDFスタジオ -->
+  <div id="modalHtmlToPdf" class="modal-backdrop hidden">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-header">
+        <h3><i data-lucide="file-code-2"></i> Webページ・HTML要素のPDF化（請求書・レポート出力）</h3>
+        <button class="btn-close-modal" data-close="modalHtmlToPdf">&times;</button>
+      </div>
+      <div class="modal-body html-studio-body">
+        <div class="html-studio-left">
+          <div class="field-row">
+            <select id="htmlTemplateSelect">
+              <option value="invoice">テンプレート：御請求書（日本ビジネス形式）</option>
+              <option value="report">テンプレート：月次業務レポート</option>
+              <option value="custom">白紙・自由HTML編集</option>
+            </select>
+            <button id="btnLoadHtmlTemplate" class="btn btn-secondary btn-sm">読込</button>
+          </div>
+          <label class="mt-8">HTML / インラインCSSソース（リアルタイム反映）</label>
+          <textarea id="htmlSourceEditor" class="code-textarea" spellcheck="false"></textarea>
+        </div>
+        <div class="html-studio-right">
+          <label>A4 プレビュー</label>
+          <div class="html-preview-frame">
+            <div id="htmlLivePreview" class="html-live-preview"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnHtmlToPdfOpenInEditor" class="btn btn-primary">PDF化してエディタで開く</button>
+        <button id="btnHtmlToPdfDownload" class="btn btn-success">そのままPDFダウンロード</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 処理中オーバーレイ -->
+  <div id="loadingOverlay" class="loading-overlay hidden">
+    <div class="loading-box">
+      <div class="spinner"></div>
+      <div id="loadingText" class="loading-text">処理中...</div>
+    </div>
+  </div>
+
+  <!-- トースト通知コンテナ -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
